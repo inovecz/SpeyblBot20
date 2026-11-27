@@ -17,6 +17,7 @@ export class TeamsBot extends TeamsActivityHandler {
       const text = activity.text?.trim();
       // AC3: only 1:1 chats are answered; group chats and channels get no reply.
       if (activity.conversation.conversationType !== "personal" || !text) {
+        console.log(`Ignored message ${activity.id}: conversationType=${activity.conversation.conversationType}, empty=${!text}`);
         await next();
         return;
       }
@@ -75,14 +76,13 @@ export class TeamsBot extends TeamsActivityHandler {
           actionId: Number(actionData.data?.actionId),
           decision: actionData.data?.decision === "confirm" ? "confirm" : "reject",
         });
-        if (reply !== null) {
-          await context.updateActivity({
-            id: activity.replyToId,
-            type: ActivityTypes.Message,
-            attachments: [CardFactory.adaptiveCard(resultCard(reply.message))],
-          });
-        }
-        return { status: 200, body: { type: "application/vnd.microsoft.activity.message", value: "👍" } };
+        // Universal Action response: Teams swaps the clicked card for this one, with no extra 👍 footer.
+        return {
+          status: 200,
+          body: reply === null
+            ? { statusCode: 200, type: "application/vnd.microsoft.activity.message", value: "" }
+            : { statusCode: 200, type: "application/vnd.microsoft.card.adaptive", value: resultCard(reply.message) },
+        };
       }
 
       console.log("Received invoke action:", JSON.stringify(context.activity, null, 2));

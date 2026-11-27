@@ -61,8 +61,10 @@ async function callSpeyblAi(path: string, request: { activityId: string }, timeo
       timeout,
     });
     if (response.data?.skip === true) {
+      console.log(`Speybl AI ${path} skip (activity ${request.activityId})`);
       return null;
     }
+    console.log(`Speybl AI ${path} ${response.status} (activity ${request.activityId})`);
     const message = response.data?.message;
     if (typeof message !== "string" || !message.trim()) {
       throw new Error("Speybl AI response has no message");
