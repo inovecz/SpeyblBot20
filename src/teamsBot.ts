@@ -36,7 +36,8 @@ export class TeamsBot extends TeamsActivityHandler {
           if (reply === null) {
             return;
           }
-          await notificationApp.adapter.continueConversationAsync(config.MicrosoftAppId, reference, async (ctx) => {
+          // "" not undefined: botbuilder treats a non-string as a ClaimsIdentity (BOT_ID is unset in the Test Tool).
+          await notificationApp.adapter.continueConversationAsync(config.MicrosoftAppId ?? "", reference, async (ctx) => {
             await ctx.sendActivity({ type: ActivityTypes.Message, text: reply.message, textFormat: "markdown" });
             for (const action of reply.actions ?? []) {
               await ctx.sendActivity({

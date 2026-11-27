@@ -11,6 +11,9 @@ export const notificationApp = new ConversationBot({
   // Enable notification
   notification: {
     enabled: true,
-    store: new BlobStore(config.BlobStorageConnectionString, config.BlobStorageContainerName),
+    // Without a connection string (local Test Tool) TeamsFx falls back to its local file store.
+    store: config.BlobStorageConnectionString
+      ? new BlobStore(config.BlobStorageConnectionString, config.BlobStorageContainerName)
+      : undefined,
   },
 });
