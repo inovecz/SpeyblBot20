@@ -5,6 +5,8 @@ const config = {
   MicrosoftAppPassword: process.env.BOT_PASSWORD,
   BlobStorageConnectionString: process.env.BLOB_STORAGE_CONNECTION_STRING,
   BlobStorageContainerName: process.env.BLOB_STORAGE_CONTAINER_NAME,
+  SpeyblAiBase: process.env.SPEYBL_AI_BASE,
+  SpeyblAiSignatureSecret: process.env.SPEYBL_AI_SIGNATURE_SECRET,
 };
 
 export default config;
