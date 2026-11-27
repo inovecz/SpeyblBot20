@@ -67,13 +67,19 @@ export class TeamsBot extends TeamsActivityHandler {
         console.error("Error making Axios request:", error);
         return {
           status: 500,
-          body: { message: "Error making Axios request" }
+          body: { 
+            type: "application/vnd.microsoft.activity.message",
+            value: { message: "Error making Axios request" }
+          }
         };
       }
       // Respond to the invoke action
       return {
           status: 200,
-          body: { message: "Invoke action received" }
+          body: { 
+            type: "application/vnd.microsoft.activity.message",
+            value: "👍"
+          }
       };
     };
 

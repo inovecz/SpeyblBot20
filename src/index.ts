@@ -5,6 +5,7 @@ import { generateAdaptiveCard } from "./utils/utils";
 import { validatePayload } from "./middleware/validateNotificationPayload";
 import NotificationPayload from "./interfaces/notificationPayload";
 import { TeamsBot } from "./teamsBot";
+import { log } from "console";
 
 const teamsBot = new TeamsBot();
 
