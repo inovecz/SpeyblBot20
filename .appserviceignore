@@ -26,3 +26,6 @@ teamsapp.*.yml
 /appPackage/
 /infra/
 /devTools/
+/graphify-out/
+/.idea/
+CLAUDE.md
