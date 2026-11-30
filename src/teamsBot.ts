@@ -1,9 +1,23 @@
 import axios from "axios";
 import { ActivityTypes, CardFactory, InvokeResponse, TeamsActivityHandler, TurnContext } from "botbuilder";
 import { generateAdaptiveCard } from "./utils/utils";
-import { actionCard, askSpeyblAi, DECISION_VERB, resultCard, sendSpeyblAiDecision } from "./speyblAi";
+import {
+  actionCard,
+  aiMessageProps,
+  askSpeyblAi,
+  DECISION_VERB,
+  resultCard,
+  sendSpeyblAiDecision,
+  sendSpeyblAiDelivered,
+  sendSpeyblAiFeedback,
+} from "./speyblAi";
+import { textsFor } from "./texts";
+import { isAllowedCallbackUrl } from "./callbackUrl";
 import { notificationApp } from "./internal/initialize";
 import config from "./internal/config";
+
+const tenantIdOf = (activity: TurnContext["activity"]): string =>
+  activity.conversation.tenantId ?? activity.channelData?.tenant?.id ?? "";
 
 // Teams activity handler.
 // You can add your customization code here to extend your bot logic if needed.
@@ -21,6 +35,12 @@ export class TeamsBot extends TeamsActivityHandler {
         await next();
         return;
       }
+      // SPBL-2302: "help" (the manifest command) is answered by the bot itself, without the backend.
+      if (/^(help|nápověda|napoveda)$/i.test(text)) {
+        await context.sendActivity({ type: ActivityTypes.Message, text: textsFor(activity.locale).help, textFormat: "markdown" });
+        await next();
+        return;
+      }
       await context.sendActivity({ type: ActivityTypes.Typing });
       const reference = TurnContext.getConversationReference(activity);
       // Reply proactively: the agent can run longer than the ~15 s Teams allows for a turn (E7).
@@ -29,21 +49,35 @@ export class TeamsBot extends TeamsActivityHandler {
         activityId: activity.id,
         conversationId: activity.conversation.id,
         conversationType: activity.conversation.conversationType,
-        tenantId: activity.conversation.tenantId ?? activity.channelData?.tenant?.id ?? "",
+        tenantId: tenantIdOf(activity),
         aadObjectId: activity.from.aadObjectId ?? "",
         text,
-      })
+      }, activity.locale)
         .then(async (reply) => {
           if (reply === null) {
             return;
           }
           // "" not undefined: botbuilder treats a non-string as a ClaimsIdentity (BOT_ID is unset in the Test Tool).
           await notificationApp.adapter.continueConversationAsync(config.MicrosoftAppId ?? "", reference, async (ctx) => {
-            await ctx.sendActivity({ type: ActivityTypes.Message, text: reply.message, textFormat: "markdown" });
+            const sent = await ctx.sendActivity({
+              type: ActivityTypes.Message,
+              text: reply.message,
+              textFormat: "markdown",
+              ...(reply.turnId ? aiMessageProps : {}),
+            });
+            if (reply.turnId && sent?.id) {
+              void sendSpeyblAiDelivered({
+                turnId: reply.turnId,
+                messageId: sent.id,
+                conversationId: activity.conversation.id,
+                tenantId: tenantIdOf(activity),
+                aadObjectId: activity.from.aadObjectId ?? "",
+              });
+            }
             for (const action of reply.actions ?? []) {
               await ctx.sendActivity({
                 type: ActivityTypes.Message,
-                attachments: [CardFactory.adaptiveCard(actionCard(action))],
+                attachments: [CardFactory.adaptiveCard(actionCard(action, activity.locale))],
               });
             }
           });
@@ -55,7 +89,7 @@ export class TeamsBot extends TeamsActivityHandler {
     this.onMembersAdded(async (context, next) => {
       for (const member of context.activity.membersAdded) {
         if (member.id) {
-          await context.sendActivity(`👋 Welcome to Speybl Notification Bot for Microsoft Teams!\n\nSpeybl is here to keep you informed and updated with important notifications, right within your Microsoft Teams workspace. You can also ask Speybl AI anything right here in this chat.\n\nTo get started, register on our application at [app.speybl.com](https://app.speybl.com)\n\nFeel free to reach out to us if you have any questions, concerns, or need assistance. Our dedicated support team is here to help you. You can contact us at [hello@speybl.com](mailto:hello@speybl.com).`);
+          await context.sendActivity({ type: ActivityTypes.Message, text: textsFor(context.activity.locale).welcome, textFormat: "markdown" });
           break;
         }
       }
@@ -63,6 +97,28 @@ export class TeamsBot extends TeamsActivityHandler {
     });
 
     this.onInvokeActivity = async (context: TurnContext): Promise<InvokeResponse> => {
+      // SPBL-2302: 👍/👎 (and optional text) from the Teams feedback loop on an AI answer.
+      if (context.activity.name === "message/submitAction" && context.activity.value?.actionName === "feedback") {
+        const activity = context.activity;
+        const actionValue = activity.value.actionValue ?? {};
+        let text = "";
+        try {
+          text = String(JSON.parse(actionValue.feedback ?? "{}")?.feedbackText ?? "");
+        } catch {
+          // Teams sends the form as a JSON string; anything else is treated as no text
+        }
+        await sendSpeyblAiFeedback({
+          activityId: activity.id,
+          messageId: activity.replyToId ?? "",
+          conversationId: activity.conversation.id,
+          tenantId: tenantIdOf(activity),
+          aadObjectId: activity.from.aadObjectId ?? "",
+          reaction: actionValue.reaction === "like" ? "like" : "dislike",
+          text,
+        });
+        return { status: 200, body: {} };
+      }
+
       // Extract the action data
       const actionData = context.activity.value?.action || {};
 
@@ -71,11 +127,11 @@ export class TeamsBot extends TeamsActivityHandler {
         const activity = context.activity;
         const reply = await sendSpeyblAiDecision({
           activityId: activity.id,
-          tenantId: activity.conversation.tenantId ?? activity.channelData?.tenant?.id ?? "",
+          tenantId: tenantIdOf(activity),
           aadObjectId: activity.from.aadObjectId ?? "",
           actionId: Number(actionData.data?.actionId),
           decision: actionData.data?.decision === "confirm" ? "confirm" : "reject",
-        });
+        }, activity.locale);
         // Universal Action response: Teams swaps the clicked card for this one, with no extra 👍 footer.
         return {
           status: 200,
@@ -89,6 +145,13 @@ export class TeamsBot extends TeamsActivityHandler {
       const notificationPayload = actionData.data.notificationPayload || {};
 
       // Make an API call based on the action data
+      if (!isAllowedCallbackUrl(actionData.data?.action?.url)) {
+        console.error("Blocked REQUEST action to a non-Speybl URL");
+        return {
+          status: 400,
+          body: { type: "application/vnd.microsoft.activity.message", value: { message: "Blocked request URL" } },
+        };
+      }
       try {
         const axiosConfig = {
           method: actionData.data.action.method,

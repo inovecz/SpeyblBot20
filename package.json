@@ -1,6 +1,6 @@
 {
     "name": "inove-teams-app",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "Microsoft Teams Toolkit Notification Bot Sample (Express)",
     "engines": {
         "node": "18 || 20"
