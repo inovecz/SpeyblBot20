@@ -100,6 +100,11 @@ export class TeamsBot extends TeamsActivityHandler {
       // SPBL-2302: 👍/👎 (and optional text) from the Teams feedback loop on an AI answer.
       if (context.activity.name === "message/submitAction" && context.activity.value?.actionName === "feedback") {
         const activity = context.activity;
+        if (!activity.replyToId) {
+          // Without the rated message's id the backend cannot match the feedback to an answer.
+          console.warn(`Feedback invoke ${activity.id} has no replyToId, not sent`);
+          return { status: 200, body: {} };
+        }
         const actionValue = activity.value.actionValue ?? {};
         let text = "";
         try {
@@ -109,7 +114,7 @@ export class TeamsBot extends TeamsActivityHandler {
         }
         await sendSpeyblAiFeedback({
           activityId: activity.id,
-          messageId: activity.replyToId ?? "",
+          messageId: activity.replyToId,
           conversationId: activity.conversation.id,
           tenantId: tenantIdOf(activity),
           aadObjectId: activity.from.aadObjectId ?? "",

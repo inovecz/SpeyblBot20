@@ -60,7 +60,7 @@ export const signBody = (timestamp: string, body: string, secret: string): strin
   createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
 
 // Signed POST to the backend; returns the response body. Throws on any failure.
-async function postSigned(path: string, request: object, timeout: number): Promise<any> {
+async function postSigned(path: string, request: { activityId?: string; turnId?: string }, timeout: number): Promise<any> {
   if (!config.SpeyblAiBase || !config.SpeyblAiSignatureSecret) {
     throw new Error("SPEYBL_AI_BASE or SPEYBL_AI_SIGNATURE_SECRET is not set");
   }
@@ -74,7 +74,7 @@ async function postSigned(path: string, request: object, timeout: number): Promi
     },
     timeout,
   });
-  console.log(`Speybl AI ${path} ${response.status}`);
+  console.log(`Speybl AI ${path} ${response.status} (${request.activityId ? `activity ${request.activityId}` : `turn ${request.turnId}`})`);
   return response.data;
 }
 
